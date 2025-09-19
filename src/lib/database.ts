@@ -29,7 +29,7 @@ let mockData = {
 };
 
 // 永続化データの初期化（全環境対応）
-if (typeof window === 'undefined') {
+if (typeof window === 'undefined' && fileStorage.meta.isEnabled) {
   // サーバーサイドで永続化データを同期的に初期化
   try {
     // 本番環境でも強制的にファイルストレージからデータを読み込み
@@ -71,6 +71,8 @@ if (typeof window === 'undefined') {
   } catch (error) {
     console.log('永続化データの読み込みエラー:', error.message);
   }
+} else if (typeof window === 'undefined') {
+  console.log('File storage fallback disabled; skipping persistent data bootstrap.');
 }
 
 const generateId = () => Date.now().toString() + Math.random().toString(36).substr(2, 9);

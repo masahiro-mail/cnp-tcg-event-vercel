@@ -1,8 +1,7 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import { Event, Participant, User, EventMaster, Participation } from '@/types/database';
 
-// ファイルベース永続化ストレージ
 interface PersistentData {
   users: User[];
   events: Event[];
@@ -12,15 +11,24 @@ interface PersistentData {
   lastUpdated: string;
 }
 
-const DATA_DIR = './data';
+const isServer = typeof window === 'undefined';
+const isProduction = process.env.NODE_ENV === 'production';
+let isFileStorageEnabled = isServer && !isProduction;
+
+const DATA_DIR = path.join(process.cwd(), 'data');
 const DATA_FILE = path.join(DATA_DIR, 'persistent_data.json');
 
-// データディレクトリの作成
-if (typeof window === 'undefined' && !fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+if (isFileStorageEnabled) {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+  } catch (error) {
+    console.error('Failed to initialise file storage directory', error);
+    isFileStorageEnabled = false;
+  }
 }
 
-// 初期データの読み込み
 let persistentData: PersistentData = {
   users: [],
   events: [],
@@ -30,47 +38,55 @@ let persistentData: PersistentData = {
   lastUpdated: new Date().toISOString()
 };
 
-// データファイルの読み込み
 export function loadPersistentData(): PersistentData {
-  if (typeof window !== 'undefined') return persistentData; // クライアントサイドでは実行しない
+  if (!isServer) {
+    return persistentData;
+  }
+
+  if (!isFileStorageEnabled) {
+    if (isProduction) {
+      console.log('File storage is disabled in production environments');
+    }
+    return persistentData;
+  }
 
   try {
     if (fs.existsSync(DATA_FILE)) {
       const fileContent = fs.readFileSync(DATA_FILE, 'utf8');
       const loadedData = JSON.parse(fileContent);
       persistentData = { ...persistentData, ...loadedData };
-      console.log('✅ 永続化データを読み込みました:', DATA_FILE);
-      console.log(`- ユーザー: ${persistentData.users.length}人`);
-      console.log(`- イベント: ${persistentData.events.length}件`);
-      console.log(`- イベントマスター: ${persistentData.event_masters.length}件`);
-      console.log(`- 参加者: ${persistentData.participants.length}件`);
-      console.log(`- 参加履歴: ${persistentData.participations.length}件`);
+      console.log('Loaded persistent data from file storage:', DATA_FILE);
+      console.log(`- Users: ${persistentData.users.length}`);
+      console.log(`- Events: ${persistentData.events.length}`);
+      console.log(`- Event masters: ${persistentData.event_masters.length}`);
+      console.log(`- Participants: ${persistentData.participants.length}`);
+      console.log(`- Participations: ${persistentData.participations.length}`);
     } else {
-      console.log('📁 永続化データファイルが存在しません。新規作成します。');
+      console.log('Persistent data file missing. Creating a new one.');
       savePersistentData(persistentData);
     }
   } catch (error) {
-    console.error('❌ 永続化データの読み込みに失敗:', error);
+    console.error('Failed to load persistent data from file storage', error);
   }
 
   return persistentData;
 }
 
-// データファイルの保存
 export function savePersistentData(data: PersistentData): void {
-  if (typeof window !== 'undefined') return; // クライアントサイドでは実行しない
+  if (!isServer || !isFileStorageEnabled) {
+    return;
+  }
 
   try {
     data.lastUpdated = new Date().toISOString();
     const fileContent = JSON.stringify(data, null, 2);
     fs.writeFileSync(DATA_FILE, fileContent, 'utf8');
-    console.log('💾 永続化データを保存しました:', DATA_FILE);
+    console.log('Saved persistent data to file storage:', DATA_FILE);
   } catch (error) {
-    console.error('❌ 永続化データの保存に失敗:', error);
+    console.error('Failed to save persistent data to file storage', error);
   }
 }
 
-// 個別データ更新関数
 export function updateUsers(users: User[]): void {
   persistentData.users = users;
   savePersistentData(persistentData);
@@ -96,12 +112,16 @@ export function updateParticipations(participations: Participation[]): void {
   savePersistentData(persistentData);
 }
 
-// データ取得関数
 export function getPersistentData(): PersistentData {
   return loadPersistentData();
 }
 
-export default {
+export const fileStorageMeta = {
+  isEnabled: isFileStorageEnabled,
+  dataFilePath: isFileStorageEnabled ? DATA_FILE : null
+};
+
+const fileStorageApi = {
   load: loadPersistentData,
   save: savePersistentData,
   updateUsers,
@@ -109,5 +129,8 @@ export default {
   updateParticipants,
   updateEventMasters,
   updateParticipations,
-  getData: getPersistentData
+  getData: getPersistentData,
+  meta: fileStorageMeta
 };
+
+export default fileStorageApi;
